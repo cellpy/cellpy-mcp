@@ -111,6 +111,17 @@ def test_search_points_at_the_module_that_defines_the_call(drive):
     assert result["indexed"] > 100
 
 
+def test_the_batch_api_is_indexed_where_cellpy_keeps_it(drive):
+    """cellpy 2.4 removed `cellpy.utils.batch`; the batch calls live in
+    `cellpy.batch` and must still be found."""
+
+    async def steps(call):
+        return await call("search_api", query="from_journal")
+
+    paths = [match["path"] for match in drive(steps)["matches"]]
+    assert any(path.startswith("cellpy.batch") for path in paths), paths
+
+
 def test_a_bare_heading_is_not_a_summary(drive):
     """`set_mass` opens with `Warning:`, which describes nothing on its own."""
 

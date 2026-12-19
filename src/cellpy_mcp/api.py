@@ -46,8 +46,14 @@ API_ROOTS = ("cellpy", "cellpycore")
 #: Modules the index covers. Walking a package imports every submodule it finds
 #: — including optional loaders whose third-party dependencies are absent — so
 #: the list is written down rather than discovered.
+#: Old and new homes are both listed: a module the installed cellpy lacks is
+#: skipped, and identity-deduping keeps one path per object. `cellpy.batch`
+#: replaced `cellpy.utils.batch` (removed in 2.4); `cellpy.ica` replaced
+#: `cellpy.utils.ica` (removed in 2.5).
 API_MODULES = (
     "cellpy",
+    "cellpy.batch",
+    "cellpy.ica",
     "cellpy.collect",
     "cellpy.config",
     "cellpy.plotting",
