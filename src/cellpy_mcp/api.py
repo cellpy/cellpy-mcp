@@ -187,7 +187,7 @@ def follow_reference(doc: str, index: list[dict] | None = None) -> tuple[str | N
 def summarise(doc: str) -> str:
     """The first line of a docstring that says something.
 
-    `CellpyCell.set_mass` opens with a bare ``Warning:``, so taking line one
+    Some cellpy docstrings open with a bare ``Warning:``, so taking line one
     verbatim produces an index in which several unrelated calls are described
     as "Warning:". A heading is carried into the line below it instead.
     """

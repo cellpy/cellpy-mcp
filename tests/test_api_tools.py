@@ -122,14 +122,22 @@ def test_the_batch_api_is_indexed_where_cellpy_keeps_it(drive):
     assert any(path.startswith("cellpy.batch") for path in paths), paths
 
 
-def test_a_bare_heading_is_not_a_summary(drive):
-    """`set_mass` opens with `Warning:`, which describes nothing on its own."""
+def test_a_bare_heading_is_not_a_summary():
+    """A docstring that opens with `Warning:` describes nothing on its own.
 
-    async def steps(call):
-        return await call("search_api", query="set_mass")
+    This used to search for `CellpyCell.set_mass`, whose docstring opened that
+    way; cellpy 2.4 removes it, so the rule is checked on a docstring directly.
+    """
+    from cellpy_mcp.api import summarise
 
-    summaries = [m["summary"] for m in drive(steps)["matches"] if m["name"] == "set_mass"]
-    assert summaries and summaries[0].strip() != "Warning:"
+    doc = """
+
+    Warning:
+        This function is deprecated. Use the setter instead.
+    """
+    summary = summarise(doc)
+    assert summary.strip() != "Warning:"
+    assert "deprecated" in summary
 
 
 def test_a_near_miss_suggests_something(drive):
