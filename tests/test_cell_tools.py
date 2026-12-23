@@ -143,6 +143,8 @@ def test_load_cell_allows_configured_remote_uri(drive, monkeypatch):
         cell_name = "demo"
         mass = 2.1
         nominal_capacity = 320
+        nom_cap_specifics = "gravimetric"
+        cycle_mode = "anode"
 
         class data:
             class summary:
@@ -211,6 +213,8 @@ class _FakeLoadedCell:
     cell_name = "demo"
     mass = 2.1
     nominal_capacity = 320
+    nom_cap_specifics = "gravimetric"
+    cycle_mode = "anode"
 
     class data:
         class summary:
@@ -281,6 +285,66 @@ def test_load_cell_forwards_nominal_capacity_string_with_unit(drive, root, monke
     out = drive(steps)
     assert seen["nominal_capacity"] == "320 mAh/g"
     assert out["nominal_capacity_was_supplied"] is True
+
+
+def test_load_cell_forwards_basis_and_cycle_mode(drive, root, monkeypatch):
+    (root / "demo.cellpy").write_text("x")
+    seen = {}
+
+    def fake_get(**kwargs):
+        seen.update(kwargs)
+        return _FakeLoadedCell()
+
+    monkeypatch.setattr("cellpy.get", fake_get)
+
+    async def steps(call):
+        given = await call(
+            "load_cell",
+            path="demo.cellpy",
+            nominal_capacity=320,
+            nom_cap_specifics="gravimetric",
+            cycle_mode="anode",
+        )
+        forwarded = dict(seen)
+        seen.clear()
+        await call("load_cell", path="demo.cellpy")
+        return given, forwarded
+
+    out, forwarded = drive(steps)
+    assert forwarded["nom_cap_specifics"] == "gravimetric"
+    assert forwarded["cycle_mode"] == "anode"
+    assert out["nom_cap_specifics"] == "gravimetric"
+    assert out["cycle_mode"] == "anode"
+    # Left out means cellpy decides, so neither may be passed on as None.
+    assert "nom_cap_specifics" not in seen
+    assert "cycle_mode" not in seen
+
+
+def test_load_cell_explains_a_unit_that_does_not_fit_the_basis(drive, root):
+    """A real Neware file: mAh/g cannot be read as an absolute capacity.
+
+    cellpy raises a bare pint error here. The model must see what to change.
+    """
+    import shutil
+
+    from cellpy.utils import example_data
+
+    shutil.copy(example_data.neware_file_path(), root / "neware.csv")
+    cell = {
+        "path": "neware.csv",
+        "instrument": "neware_txt",
+        "mass_mg": 0.47,
+        "nominal_capacity": "372 mAh/g",
+    }
+
+    async def steps(call):
+        wrong = await call("load_cell", **cell, nom_cap_specifics="absolute")
+        right = await call("load_cell", **cell, nom_cap_specifics="gravimetric")
+        return wrong, right
+
+    wrong, right = drive(steps)
+    assert "nom_cap_specifics" in wrong["refused"]
+    assert right["nom_cap_specifics"] == "gravimetric"
 
 
 def test_the_whole_arc(drive, demo_cell, root):

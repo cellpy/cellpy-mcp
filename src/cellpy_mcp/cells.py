@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .sandbox import Refused, _is_local_dir, _is_remote_uri, configured_remote_root
 
@@ -204,6 +204,8 @@ def register(server, state, sandbox) -> None:
         instrument: str | None = None,
         mass_mg: float | None = None,
         nominal_capacity: float | str | None = None,
+        nom_cap_specifics: Literal["gravimetric", "areal", "absolute"] | None = None,
+        cycle_mode: Literal["anode", "cathode", "full_cell"] | None = None,
     ) -> dict:
         """Load one cell file and return a handle plus what the data can support.
 
@@ -211,11 +213,21 @@ def register(server, state, sandbox) -> None:
         column is computed against a default of 1.0 mg — the numbers still
         appear, they are simply wrong, so supply it when you know it.
 
-        `nominal_capacity` is passed to `cellpy.get` as-is: a number uses
-        cellpy units (default mAh/g); a string may carry a unit. There is no
-        lab default — omit it to keep whatever cellpy already uses.
+        `nominal_capacity` is passed to `cellpy.get` as-is, as a number or a
+        string with a unit. `nom_cap_specifics` says what a number means:
+        gravimetric (mAh/g), areal (mAh/cm²) or absolute (mAh). Always give
+        both together. When it is left out cellpy decides, and from cellpy 2.4
+        the answer depends on the instrument: mAh for Neware, PEC and Maccor,
+        mAh/g for the rest. The wrong one gives C-rates that are wrong without
+        any error.
+
+        `cycle_mode` is anode (a half-cell), cathode or full_cell, and decides
+        how coulombic efficiency is calculated. cellpy 2.4 also picks this by
+        instrument when it is left out. The result says which values were used.
+        There is no lab default: omit what you do not know.
         """
         import cellpy
+        from pint import DimensionalityError
 
         if _is_remote_uri(path):
             root = configured_remote_root(path)
@@ -234,8 +246,20 @@ def register(server, state, sandbox) -> None:
             kwargs["mass"] = mass_mg
         if nominal_capacity is not None:
             kwargs["nominal_capacity"] = nominal_capacity
+        if nom_cap_specifics is not None:
+            kwargs["nom_cap_specifics"] = nom_cap_specifics
+        if cycle_mode is not None:
+            kwargs["cycle_mode"] = cycle_mode
 
-        cell = cellpy.get(**kwargs)
+        try:
+            cell = cellpy.get(**kwargs)
+        except DimensionalityError as exc:
+            raise Refused(
+                f"The units do not fit together: {exc}. If nominal_capacity="
+                f"{nominal_capacity!r} has a unit, pass the matching "
+                "nom_cap_specifics: gravimetric (mAh/g), areal (mAh/cm²) or "
+                "absolute (mAh)."
+            ) from exc
         handle = state.handle("cell")
         state.cells[handle] = cell
 
@@ -250,6 +274,8 @@ def register(server, state, sandbox) -> None:
             "mass_was_supplied": mass_mg is not None,
             "nominal_capacity": cell.nominal_capacity,
             "nominal_capacity_was_supplied": nominal_capacity is not None,
+            "nom_cap_specifics": cell.nom_cap_specifics,
+            "cycle_mode": cell.cycle_mode,
             # Names only. The frame itself stays here.
             "summary_columns": sorted(cell.data.summary.columns),
         }
