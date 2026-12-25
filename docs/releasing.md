@@ -70,8 +70,8 @@ Worth doing for the first release, because the failure modes are all one-way.
 3. Tag and push:
 
    ```bash
-   git tag v0.2.0
-   git push origin v0.2.0
+   git tag v0.3.0
+   git push origin v0.3.0
    ```
 
 4. Watch Actions. `build` checks that the tag matches `__version__`, runs the
