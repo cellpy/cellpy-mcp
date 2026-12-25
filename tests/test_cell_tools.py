@@ -467,3 +467,34 @@ def test_collecting_a_column_the_cells_lack_is_refused_not_drawn(drive, demo_cel
         return await call("collect", kind="summary", columns=["not_a_column"])
 
     assert "not_a_column" in drive(steps)["refused"]
+
+
+def test_a_family_must_fit_every_cell(server, drive, demo_cell):
+    """One loaded cell with the columns must not hide that another lacks them."""
+
+    async def steps(call):
+        poor = await call("load_cell", path="demo.cellpy")
+        rich = await call("load_cell", path="demo.cellpy")
+        summary = server.cellpy_state.cells[rich["handle"]].data.summary
+        for side in ("charge", "discharge"):
+            summary[f"{side}_capacity_absolute"] = summary[f"{side}_capacity_gravimetric"]
+        described = await call("describe_plot_families")
+        family = "capacities_absolute"
+        both = await call("collect", kind="summary", family=family)
+        one = await call("collect", kind="summary", family=family, cells=[rich["handle"]])
+        return poor, described["families"], both, one
+
+    poor, families, both, one = drive(steps)
+    entry = next(f for f in families if f["name"] == "capacities_absolute")
+    assert not entry["available"]
+    assert entry["cells_missing_columns"] == [poor["handle"]]
+    assert f"{poor['handle']} has no charge_capacity_absolute" in both["refused"]
+    assert one["rows"] == 304
+
+
+def test_cycle_numbers_are_numbers(drive, demo_cell):
+    async def steps(call):
+        return await call("load_cell", path="demo.cellpy")
+
+    loaded = drive(steps)
+    assert (loaded["first_cycle"], loaded["last_cycle"]) == (1, 304)
