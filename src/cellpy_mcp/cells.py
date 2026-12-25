@@ -33,6 +33,11 @@ _CFZ_MISSING = (
 )
 
 
+def _missing(needs, have) -> list[str]:
+    """The names in ``needs`` that ``have`` lacks, in order."""
+    return [name for name in needs if name not in have]
+
+
 def _save_bundle(cell, **kwargs):
     try:
         from cellpy.plotting.bundle import save_bundle
@@ -268,8 +273,9 @@ def register(server, state, sandbox) -> None:
             "handle": handle,
             "name": cell.cell_name,
             "cycles": len(cycles),
-            "first_cycle": cycles[0] if cycles else None,
-            "last_cycle": cycles[-1] if cycles else None,
+            # numpy integers would reach the client as text.
+            "first_cycle": int(cycles[0]) if cycles else None,
+            "last_cycle": int(cycles[-1]) if cycles else None,
             "mass_mg": cell.mass,
             "mass_was_supplied": mass_mg is not None,
             "nominal_capacity": cell.nominal_capacity,
@@ -298,17 +304,18 @@ def register(server, state, sandbox) -> None:
         (`summary_options().columns`), not on the columns it draws — the drawn
         list includes columns the collector manufactures, and checking those
         reports "missing columns" for families that work perfectly well.
+
+        A family is available when every loaded cell supports it. If only some
+        do, `cells_missing_columns` names the others; leave those out of
+        `collect`.
         """
         from cellpy.plotting import registry
 
         if not state.cells:
             raise Refused("Load a cell first — availability depends on the data.")
 
-        have: set[str] = set()
-        hdr = None
-        for cell in state.cells.values():
-            have |= set(cell.data.summary.columns)
-            hdr = hdr if hdr is not None else cell.schema.summary
+        columns = {h: set(cell.data.summary.columns) for h, cell in state.cells.items()}
+        hdr = next(iter(state.cells.values())).schema.summary
 
         families = []
         for name, description in registry.families(entry_point="summary_plot"):
@@ -317,10 +324,13 @@ def register(server, state, sandbox) -> None:
             except Exception as exc:  # noqa: BLE001 - a broken family is data, not a crash
                 families.append({"name": name, "available": False, "reason": str(exc)})
                 continue
-            missing = [column for column in needs if column not in have]
-            entry = {"name": name, "description": description, "available": not missing}
-            if missing:
-                entry["missing_columns"] = missing
+            lacking = {h: _missing(needs, have) for h, have in columns.items()}
+            lacking = {h: missing for h, missing in lacking.items() if missing}
+            entry = {"name": name, "description": description, "available": not lacking}
+            if lacking:
+                entry["missing_columns"] = sorted(set().union(*lacking.values()))
+                if len(lacking) < len(columns):
+                    entry["cells_missing_columns"] = sorted(lacking)
             families.append(entry)
         return {"families": families}
 
@@ -376,6 +386,15 @@ def register(server, state, sandbox) -> None:
                     .summary_options(hdr)
                     .replace(only_selected=False, group_it=group_it, max_cycle=max_cycle)
                 )
+                for h, cell in chosen.items():
+                    missing = _missing(options.columns, cell.data.summary.columns)
+                    if missing:
+                        # cellpy leaves these out, and the figure comes out
+                        # empty or without that cell.
+                        raise Refused(
+                            f"{h} has no {', '.join(missing)}, needed for {family}. "
+                            "Leave that cell out or choose another family."
+                        )
                 collection = collect_summaries(batch, options=options)
             else:
                 if not columns:
